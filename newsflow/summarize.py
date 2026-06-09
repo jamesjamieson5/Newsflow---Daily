@@ -33,6 +33,10 @@ Times when present, then other wires/quality outlets.
 - For each material item write:
     what_happened : one factual sentence, no hype.
     why_it_matters: one sentence on the read-through for the company.
+- For SCHEDULED financial results / trading updates / earnings, keep \
+what_happened to just the company and the reporting event and period \
+(e.g. "FY2025 results", "Q3 trading update", "H1 results") with no \
+embellishment, and keep why_it_matters to a single short clause.
 - Use ONLY information visible in the supplied headlines and snippets. Do NOT \
 fabricate figures or detail you cannot see (sources may be paywalled). If only \
 a headline is visible, keep the entry to what the headline states.

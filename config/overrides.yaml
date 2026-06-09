@@ -1,0 +1,65 @@
+# Rules + per-name overrides consumed by scripts/build_coverage.py.
+# Edit this file (and universe.csv) — NOT coverage.yaml, which is generated.
+
+settings:
+  timezone: Europe/London
+  cutoff_hour: 8
+  window_hours: 24
+  google_news_locale:
+    hl: en-GB
+    gl: GB
+    ceid: "GB:en"
+  source_priority:
+    - Financial Times
+    - Reuters
+    - Bloomberg
+    - The Wall Street Journal
+    - The Times
+    - City AM
+    - Investegate
+
+feeds:
+  - name: Financial Times — Companies
+    url: https://www.ft.com/companies?format=rss
+  - name: Reuters — Business News
+    url: https://feeds.reuters.com/reuters/businessNews
+
+# Per-entity overrides, keyed by ticker (stable across name tweaks).
+# Any of name / aliases / queries provided here replaces the auto-generated default.
+entity_overrides:
+  # Entity rule: Phoenix Group Holdings PLC is treated as Standard Life everywhere.
+  - ticker: PHNX LN
+    name: Standard Life
+    aliases:
+      - Phoenix Group Holdings PLC
+      - Phoenix Group Holdings
+      - Phoenix Group
+      - Standard Life
+      - Standard Life Aberdeen
+    queries:
+      - '"Phoenix Group"'
+      - '"Standard Life"'
+
+  # Short/generic names — tighten queries to cut noise.
+  - ticker: BP/ LN
+    queries: ['"BP plc"', "BP oil energy"]
+  - ticker: SSE LN
+    queries: ['"SSE plc"', '"SSE Renewables"']
+  - ticker: DCC LN
+    queries: ['"DCC plc"']
+  - ticker: CRH US
+    queries: ['"CRH plc"']
+  - ticker: IUR GY
+    name: KAP AG
+    queries: ['"KAP AG"']
+  - ticker: BESI NA
+    name: BE Semiconductor
+    aliases: ["BE Semiconductor Industries", "BE Semiconductor", "Besi"]
+    queries: ['"BE Semiconductor"', "Besi semiconductor"]
+  - ticker: VMID LN
+    name: Vanguard FTSE 250 ETF
+    queries: ['"Vanguard FTSE 250"']
+  - ticker: GTT FP
+    name: Gaztransport & Technigaz
+    aliases: ["Gaztransport & Technigaz SA", "Gaztransport & Technigaz", "GTT"]
+    queries: ['"Gaztransport"', '"GTT" LNG']

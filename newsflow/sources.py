@@ -3,18 +3,28 @@
 The pipeline runs outside Claude (in CI / on demand), so it needs its own data
 feeds. Google News RSS per-entity is the workhorse; generic RSS covers the
 high-quality feeds in coverage.yaml.
+
+RSS/Atom parsing uses only the standard library (xml.etree) + dateutil — no
+feedparser, so there's nothing to compile and it deploys cleanly anywhere.
 """
 from __future__ import annotations
 
-import time
+import re
 import urllib.parse
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-import feedparser
 import requests
+from dateutil import parser as dateparser
 
-USER_AGENT = "newsflow-daily/1.0 (+https://github.com/jamesjamieson5/newsflow---daily)"
+USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124 Safari/537.36"
+)
+ATOM = "{http://www.w3.org/2005/Atom}"
+DC = "{http://purl.org/dc/elements/1.1/}"
+_TAGS = re.compile(r"<[^>]+>")
 
 
 @dataclass
@@ -27,64 +37,119 @@ class Article:
     summary: str = ""
 
 
-def _parsed_to_utc(entry) -> datetime | None:
-    st = getattr(entry, "published_parsed", None) or getattr(entry, "updated_parsed", None)
-    if not st:
+def _text(el) -> str:
+    return (el.text or "").strip() if el is not None else ""
+
+
+def _strip_html(s: str) -> str:
+    return _TAGS.sub("", s).strip()
+
+
+def _parse_date(s: str) -> datetime | None:
+    if not s:
         return None
-    return datetime.fromtimestamp(time.mktime(st), tz=timezone.utc)
+    try:
+        dt = dateparser.parse(s)
+    except (ValueError, OverflowError, TypeError):
+        return None
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
-def _fetch(url: str) -> feedparser.FeedParserDict:
-    # Fetch with a real UA (feedparser's default can get 403'd), then parse bytes.
+def _http_get(url: str) -> bytes | None:
     try:
         resp = requests.get(url, headers={"User-Agent": USER_AGENT}, timeout=20)
         resp.raise_for_status()
-        return feedparser.parse(resp.content)
+        return resp.content
     except requests.RequestException:
-        return feedparser.parse(url)  # fall back to feedparser's own fetch
+        return None
+
+
+def _parse_items(content: bytes) -> list[dict]:
+    """Return raw item dicts from an RSS 2.0 or Atom feed."""
+    try:
+        root = ET.fromstring(content)
+    except ET.ParseError:
+        return []
+
+    items: list[dict] = []
+    channel = root.find("channel")
+    if channel is not None:  # RSS 2.0
+        for it in channel.findall("item"):
+            src_el = it.find("source")
+            items.append(
+                {
+                    "title": _text(it.find("title")),
+                    "link": _text(it.find("link")),
+                    "source": _text(src_el),
+                    "published": _parse_date(_text(it.find("pubDate")) or _text(it.find(f"{DC}date"))),
+                    "summary": _strip_html(_text(it.find("description")))[:500],
+                }
+            )
+        return items
+
+    if root.tag.endswith("feed"):  # Atom
+        for e in root.findall(f"{ATOM}entry"):
+            link_el = e.find(f"{ATOM}link")
+            items.append(
+                {
+                    "title": _text(e.find(f"{ATOM}title")),
+                    "link": link_el.get("href", "") if link_el is not None else "",
+                    "source": "",
+                    "published": _parse_date(
+                        _text(e.find(f"{ATOM}published")) or _text(e.find(f"{ATOM}updated"))
+                    ),
+                    "summary": _strip_html(_text(e.find(f"{ATOM}summary")) or _text(e.find(f"{ATOM}content")))[:500],
+                }
+            )
+    return items
 
 
 def google_news_url(query: str, locale: dict[str, str], days: int = 1) -> str:
-    q = f"{query} when:{days}d"
-    params = {"q": q, **locale}
+    params = {"q": f"{query} when:{days}d", **locale}
     return "https://news.google.com/rss/search?" + urllib.parse.urlencode(params)
 
 
 def fetch_google_news(query: str, entity: str, locale: dict[str, str]) -> list[Article]:
-    feed = _fetch(google_news_url(query, locale))
+    content = _http_get(google_news_url(query, locale))
+    if not content:
+        return []
     out: list[Article] = []
-    for e in feed.entries:
-        # Google News puts the outlet in entry.source.title and "... - Outlet" suffix.
-        source = ""
-        if getattr(e, "source", None) and getattr(e.source, "title", None):
-            source = e.source.title
-        title = getattr(e, "title", "").rsplit(" - ", 1)[0] if source else getattr(e, "title", "")
+    for it in _parse_items(content):
+        # Google News puts the outlet in <source> and a " - Outlet" title suffix.
+        source = it["source"]
+        title = it["title"]
+        if source and title.endswith(f" - {source}"):
+            title = title[: -(len(source) + 3)]
         out.append(
             Article(
                 entity=entity,
                 title=title.strip(),
-                url=getattr(e, "link", ""),
+                url=it["link"],
                 source=source or "Google News",
-                published=_parsed_to_utc(e),
-                summary=getattr(e, "summary", "")[:500],
+                published=it["published"],
+                summary=it["summary"],
             )
         )
     return out
 
 
 def fetch_rss(name: str, url: str) -> list[Article]:
-    """Generic RSS feed; entity attribution happens downstream by alias match."""
-    feed = _fetch(url)
-    out: list[Article] = []
-    for e in feed.entries:
-        out.append(
-            Article(
-                entity=None,
-                title=getattr(e, "title", "").strip(),
-                url=getattr(e, "link", ""),
-                source=name,
-                published=_parsed_to_utc(e),
-                summary=getattr(e, "summary", "")[:500],
-            )
+    """Generic RSS/Atom feed; entity attribution happens downstream by alias match."""
+    content = _http_get(url)
+    if not content:
+        return []
+    return [
+        Article(
+            entity=None,
+            title=it["title"],
+            url=it["link"],
+            source=name,
+            published=it["published"],
+            summary=it["summary"],
         )
-    return out
+        for it in _parse_items(content)
+    ]
