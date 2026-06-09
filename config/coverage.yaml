@@ -1,0 +1,79 @@
+# ============================================================================
+# GATE 0 — Coverage universe + entity rules.
+#
+# THIS IS A PLACEHOLDER. Replace `entities` with your real ~90-name list.
+# The pipeline is scoped entirely to what's in this file: every name here gets
+# swept; nothing outside it is reported.
+#
+# Per entity:
+#   name     : canonical display name used in the digest + dedup key.
+#   aliases  : every surface form (legal name, ticker name, former name...).
+#              The entity rule lives here — see Standard Life below.
+#   queries  : search strings sent to Google News (quote multi-word names to
+#              keep them as a phrase). Defaults to [name] if omitted.
+# ============================================================================
+
+settings:
+  timezone: Europe/London
+  cutoff_hour: 8            # 08:00 London — used for the digest label + CI schedule
+  window_hours: 24          # look back this many hours from run time
+  google_news_locale:
+    hl: en-GB
+    gl: GB
+    ceid: "GB:en"
+  # When a story is covered by several outlets, prefer the link from sources
+  # higher in this list (this is how "FT preferred" is honoured automatically).
+  source_priority:
+    - Financial Times
+    - Reuters
+    - Bloomberg
+    - The Wall Street Journal
+    - The Times
+    - City AM
+
+# ---------------------------------------------------------------------------
+# ENTITY RULE worked example:
+# "Phoenix Group Holdings PLC" is treated as "Standard Life" everywhere — the
+# canonical name is Standard Life, but we search all the Phoenix surface forms.
+# ---------------------------------------------------------------------------
+entities:
+  - name: Standard Life
+    aliases:
+      - Phoenix Group Holdings PLC
+      - Phoenix Group Holdings
+      - Phoenix Group
+      - Standard Life Aberdeen
+    queries:
+      - '"Phoenix Group"'
+      - '"Standard Life"'
+
+  # ---- The names below are a small SAMPLE so the pipeline runs end-to-end. ----
+  # ---- Delete them and paste your real universe. ----
+  - name: AstraZeneca
+    aliases: ["AstraZeneca PLC", "AstraZeneca"]
+    queries: ['"AstraZeneca"']
+
+  - name: HSBC
+    aliases: ["HSBC Holdings PLC", "HSBC Holdings", "HSBC"]
+    queries: ['"HSBC"']
+
+  - name: Shell
+    aliases: ["Shell PLC", "Royal Dutch Shell", "Shell"]
+    queries: ['"Shell" plc']
+
+  - name: Unilever
+    aliases: ["Unilever PLC", "Unilever"]
+    queries: ['"Unilever"']
+
+  - name: BP
+    aliases: ["BP PLC", "BP p.l.c.", "BP"]
+    queries: ['"BP" oil']
+
+# Optional high-quality feeds swept in addition to per-name Google News.
+# Articles are attributed to an entity only if one of its aliases appears in
+# the headline (keeps everything scoped to the universe).
+feeds:
+  - name: Financial Times — Companies
+    url: https://www.ft.com/companies?format=rss
+  - name: Reuters — Business News
+    url: https://feeds.reuters.com/reuters/businessNews
